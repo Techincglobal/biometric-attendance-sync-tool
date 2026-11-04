@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (QAction, QApplication, QCheckBox, QComboBox, QDialo
 
 from hikvision import HikvisionAttendanceClient, HikvisionConnectionError
 from config_manager import config_path, load_config
+from sync_worker import WORKER_FLAG, run_worker, start_worker
 
 config = load_config()
 
@@ -252,8 +253,7 @@ class AttendanceWindow(QMainWindow):
         if self.manual: return
         if backfill and QMessageBox.question(self, "Backfill device data", "Resend all device records from the configured Import Start Date? ERPNext may reject duplicates safely.") != QMessageBox.Yes: return
         os.makedirs(config.LOGS_DIRECTORY, exist_ok=True); self.output = open(os.path.join(config.LOGS_DIRECTORY, "manual_sync_console.log"), "a", encoding="utf-8")
-        command = "from erpnext_sync import main; main(force=True, reset_hikvision_cursor=True)" if backfill else "from erpnext_sync import main; main(force=True)"
-        self.manual = subprocess.Popen([sys.executable, "-c", command], stdout=self.output, stderr=subprocess.STDOUT); self.sync_button.setEnabled(False); QtCore.QTimer.singleShot(500, self.check_manual)
+        self.manual = start_worker("backfill" if backfill else "manual", self.output); self.sync_button.setEnabled(False); QtCore.QTimer.singleShot(500, self.check_manual)
 
     def check_manual(self):
         if self.manual.poll() is None: return QtCore.QTimer.singleShot(500, self.check_manual)
@@ -261,7 +261,7 @@ class AttendanceWindow(QMainWindow):
 
     def toggle_service(self):
         if self.service: self.service.kill(); self.service = None; self.service_button.setText("Start service"); self.service_label.setText("● Service stopped")
-        else: self.service = subprocess.Popen([sys.executable, "-c", "from erpnext_sync import infinite_loop; infinite_loop()"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); self.service_button.setText("Stop service"); self.service_label.setText("● Service running")
+        else: self.service = start_worker("service", subprocess.DEVNULL); self.service_button.setText("Stop service"); self.service_label.setText("● Service running")
         self.refresh_dashboard()
 
     def first_launch(self):
@@ -296,7 +296,7 @@ class AttendanceWindow(QMainWindow):
     def refresh_log_sources(self):
         current = self.log_choice.currentData()
         self.log_choice.blockSignals(True); self.log_choice.clear()
-        for label, filename in (("Service log", "logs.log"), ("Error log", "error.log"), ("Manual sync console", "manual_sync_console.log")):
+        for label, filename in (("Service log", "logs.log"), ("Error log", "error.log"), ("Manual sync console", "manual_sync_console.log"), ("Worker console", "worker_console.log")):
             self.log_choice.addItem(label, filename)
         for device in self.devices:
             device_id = device.get("device_id")
@@ -352,4 +352,7 @@ def setup_window():
     sys.exit(app.exec_())
 
 
-if __name__ == "__main__": setup_window()
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == WORKER_FLAG:
+        sys.exit(run_worker(sys.argv[2] if len(sys.argv) > 2 else "manual"))
+    setup_window()
