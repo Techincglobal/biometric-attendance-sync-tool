@@ -1,121 +1,244 @@
-# Biometric Attendance Sync Tool <span style="font-size: 0.6em; font-style: italic">(For ERPNext)</span>
+# Attendance Sync (Biometric → ERPNext)
 
-Python Scripts to poll your biometric attendance system _(BAS)_ for logs and sync with your ERPNext instance
+A Windows desktop app that pulls punch logs from biometric attendance devices on your local network and posts them to ERPNext / Frappe HR as **Employee Checkin** records.
 
+Supported devices:
 
-## Table of Contents
- - [Pre-requisites](#pre-requisites)
- - [Usage](#usage)
-    - [GUI](#gui)
-    - [CLI](#cli)
- - [Setup Specifications](#setup-specifications-(for-cli))
-    - [UNIX](#unix)
-    - [Windows](#windows)
-  - [Setting Up Config](#setting-up-config)
-  - [Resources](#resources)
-  - [License](#license)
+- **ZKTeco** (via pyzk, default port 4370)
+- **Hikvision** (via ISAPI, default port 80)
 
+---
 
-## Pre-requisites
-* Python 3.6+
+## Table of contents
 
+1. [How it works](#how-it-works)
+2. [Download](#download)
+3. [ERPNext setup (do this first)](#erpnext-setup-do-this-first)
+4. [Install on a client PC](#install-on-a-client-pc)
+5. [Using the app](#using-the-app)
+6. [Settings reference](#settings-reference)
+7. [Where files are stored](#where-files-are-stored)
+8. [Troubleshooting](#troubleshooting)
+9. [Building the EXE](#building-the-exe)
+10. [Running from source (developers)](#running-from-source-developers)
+11. [License](#license)
 
-## Usage
-There's two ways you can use this tool. If accessing the CLI is a bit of a pain for you, the GUI has a simple form to guide you through the process.
+---
 
-Under [/releases](https://github.com/frappe/biometric-attendance-sync-tool/releases), for a particular release download the `biometric-attendance-sync-tool-[version]-[distribution].zip` and unzip it's contents. Now from the location of the unzipped files, you can go ahead with the CLI or GUI method.
+## How it works
 
-### GUI
-Run the `attendance-sync` file from the folder; This should setup all it's dependencies automatically and start the GUI.
+```
+Biometric device(s)  ──LAN──▶  PC running Attendance Sync  ──HTTPS──▶  ERPNext
+```
 
-### CLI
-The `erpnext_sync.py` file is the "backbone" of this project. Apart from Windows _(which has its own wrapper `erpnext_sync_win.py`)_, this file can be directly used to set up the sync tool. Further information provided in the [/Wiki](https://github.com/frappe/biometric-attendance-sync-tool/wiki).
+The app runs on a Windows PC that is on the **same LAN / Wi-Fi as the devices**. Every few minutes (or when you click *Sync now*) it reads new punches from each device and creates an **Employee Checkin** in ERPNext for each one. If shifts are mapped, it also updates *Last Sync of Checkin* on the matching **Shift Type** so auto-attendance can run.
 
+Do **not** expose the devices to the public internet. Only the PC needs internet access, to reach ERPNext.
 
-## Setup Specifications (For CLI)
+---
 
-1. Setup dependencies
-    ```
-    cd biometric-attendance-sync-tool
-      && python3 -m venv venv
-      && source venv/bin/activate
-      && pip install -r requirements.txt
-    ```
-2. Setup `local_config.py`
+## Download
 
-   Make a copy of and rename `local_config.py.template` file. [Learn More](#setting-up-config)
+Get the latest `AttendanceSync.exe` from either:
 
-3. Run this script using `python3 erpnext_sync.py`
+- **Releases**: the [Releases page](../../releases) (recommended; permanent links), or
+- **Actions**: [Actions](../../actions) → *Build Windows EXE* → latest successful run → **Artifacts** → `AttendanceSync-windows` (a zip; artifacts expire after 90 days).
 
-### UNIX
+No Python install is needed on the client PC. The EXE is self-contained.
 
-There's a [Wiki](https://github.com/frappe/biometric-attendance-sync-tool/wiki/Running-this-script-in-production) for this.
+---
 
-### Windows
+## ERPNext setup (do this first)
 
-Installing as a Windows service
+### 1. Create an API user
 
-1. Install pywin32 using `pip install pywin32`
-2. Got to this repository's Directory
-3. Install the windows service using `python erpnext_sync_win.py install`
-4. Done
+1. In ERPNext, create a user such as `attendance.sync@yourcompany.com` (or use an existing system user).
+2. Give it a role with at least:
+   - **Create** permission on **Employee Checkin**
+   - **Write** permission on **Shift Type**
+3. Open the user → **Settings** → **API Access** → **Generate Keys**. Copy the **API Key** and **API Secret**. The secret is shown only once.
 
-#### Update the installed windows service
-    python erpnext_sync_win.py update
+### 2. Link employees to device user IDs
 
-#### Stop the windows service
-    net stop ERPNextBiometricPushService
+For every employee, open **Employee** → *Attendance & Leave Details* and set **Attendance Device ID (Biometric/RF tag ID)** to the **user ID / employee number enrolled on the device**. Punches whose ID doesn't match an active employee are skipped and logged.
 
-#### To see the status of the service
-    mmc Services.msc
+### 3. (Optional) Shift Types
 
+To use auto-attendance, set up your **Shift Types** in ERPNext and note their exact names. You will enter a shift name per device in the app.
 
-## Setting up config
-- You need to make a copy of `local_config.py.template` file and rename it to `local_config.py`
-- Please fill in the relevant sections in this file as per the comments in it.
-- Below are the delineation of the keys contained in `local_config.py`:
-  - ERPNext connection configs:
-    - `ERPNEXT_API_KEY`: The API Key of the ERPNext User
-    - `ERPNEXT_API_SECRET`: The API Secret of the ERPNext User
+---
 
-      > Please refer to [this link](https://frappe.io/docs/user/en/guides/integration/how_to_set_up_token_based_auth#generate-a-token) to learn how to generate API key and secret for a user in ERPNext.
-      > The ERPNext User who's API key and secret is used, needs to have at least the following permissions:
-      > 1. Create Permissions for 'Employee Checkin' DocType.
-      > 2. Write Permissions for 'Shift Type' DocType.
+## Install on a client PC
 
-    - `ERPNEXT_URL`: The web address at which you would access your ERPNext. eg:`'https://yourcompany.erpnext.com'`, `'https://erp.yourcompany.com'`
-    - `ERPNEXT_VERSION`: The base version of your ERPNext app. eg: 12, 13, 14
-  - This script's operational configs:
-    - `PULL_FREQUENCY`: The time in minutes after which a pull for punches from the biometric device and push to ERPNext is attempted again.
-    - `LOGS_DIRECTORY`: The Directory in which the logs related to this script's whereabouts are stored.
-      > Hint: For most cases you can leave the above two keys unchanged.
-    - `IMPORT_START_DATE`: The date after which the punches are pushed to ERPNext. Expected Format: `YYYYMMDD`.
-      > For some cases you would have a lot of old punches in the biometric device. But, you would want to only import punches after certain date. You could set this key appropriately. Also, you can leave this as `None` if this case does not apply to you.
+1. Copy `AttendanceSync.exe` to the PC, for example `C:\Program Files\AttendanceSync\` or the Desktop.
+2. Make sure the PC can reach the device: `ping <device IP>` from Command Prompt.
+3. Double-click `AttendanceSync.exe`.
+   - If Windows SmartScreen shows "Windows protected your PC", click **More info → Run anyway**.
+   - If antivirus quarantines it, add an exclusion for the EXE.
+4. On first launch the app opens the **Connection** page. Continue with [Using the app](#using-the-app).
 
-> TODO: fill this section with more info to help Non-Technical Individuals.
+### Start automatically with Windows
 
-## To build executable file for GUI
-### Linux and Windows:
-1. Activate virtual environment.
-1. Navigate to the repository folder (where `gui.py` located) by
-    ```
-    cd biometric-attendance-sync-tool
-    ```
-1. Run the following commands:
-    ```
-    pip install pyinstaller
-    ```
+The sync only runs while the app is open (it keeps running in the system tray when you close the window). To start it after a reboot:
 
-    ```
-    python -m PyInstaller --name="attendance-sync" --windowed --onefile gui.py
-    ```
-1. The executable file `attendance-sync` created inside `dist/` folder.
+1. Press `Win + R`, type `shell:startup`, and press Enter.
+2. Right-click `AttendanceSync.exe` → **Create shortcut**, and move the shortcut into that Startup folder.
+3. After a reboot, open the app from the tray and click **Start service**.
 
-### Resources
+---
 
-* Article on [ERPNext Documentation](https://docs.erpnext.com/docs/user/manual/en/setting-up/articles/integrating-erpnext-with-biometric-attendance-devices).
-* This Repo's [/Wiki](https://github.com/frappe/biometric-attendance-sync-tool/wiki).
+## Using the app
 
-### License
+The sidebar has five pages.
 
-This project is licensed under [GNU General Public License v3.0](LICENSE)
+### Connection
+
+| Field | Example |
+|---|---|
+| ERPNext URL | `https://erp.yourcompany.com` (no trailing slash) |
+| API key | from the ERPNext user |
+| API secret | from the ERPNext user |
+
+Click **Test ERPNext** (this doesn't create any records), then **Save connection**.
+
+### Devices
+
+Click **Add device** and fill in:
+
+| Field | Notes |
+|---|---|
+| Device ID | Unique name, letters and numbers only, no spaces, e.g. `mainGate` |
+| LAN IP / hostname | e.g. `192.168.1.201` |
+| Device type | `zkteco` or `hikvision` |
+| Port | ZKTeco `4370`, Hikvision `80` (or `443` for HTTPS) |
+| Username / Password | Hikvision only: the device's admin login |
+| Hikvision major / minor | Event type filter; leave at `5` / `0` unless told otherwise |
+| ERPNext shift | Exact Shift Type name (optional) |
+| Punch direction | `None` (default), `AUTO`, `IN`, or `OUT` |
+| Clear device records after successful push | ⚠️ Leave **off** unless you are sure. It deletes punches from the device. |
+
+Select a device and click **Test selected** to check the connection, then **Save configuration**.
+
+### Dashboard
+
+- **Sync now**: one-off sync of new punches.
+- **Backfill device data**: re-reads older data from the devices (for example, after first install). Use it together with *Import start date* in Settings.
+- **Start service / Stop service**: turns on timed syncing every *Pull frequency* minutes.
+
+### Live logs
+
+Shows `logs.log`, `error.log` and the sync console output. Check here first when something isn't syncing.
+
+### Settings
+
+See [Settings reference](#settings-reference). Click save after changing anything.
+
+---
+
+## Settings reference
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Pull frequency | 60 min | How often the service syncs |
+| Import start date | empty | Only push punches after this date. Format `YYYYMMDD`, e.g. `20260101`. Useful when the device holds years of old punches. |
+| Hikvision lookback | 240 min | Re-reads this window on each Hikvision sync to catch late events |
+| Log max size | 2 MB | Log is archived when it reaches this size |
+| Log retention | 30 days | Archived logs older than this are deleted |
+
+These errors from ERPNext are ignored by default, and the sync continues:
+1. No employee found for the device user ID
+2. Employee is inactive
+3. Duplicate Employee Checkin
+
+---
+
+## Where files are stored
+
+When running the EXE, everything is under:
+
+```
+%LOCALAPPDATA%\AttendanceSync\
+├── local_config.py      ← all settings, devices and credentials
+└── logs\                ← logs.log, error.log, status.json, archives
+```
+
+- To **move a setup to another PC**, copy `local_config.py` into the same folder on the new PC.
+- To **start fresh**, close the app (tray → Exit) and delete the folder.
+- `local_config.py` holds the API secret and device passwords in **plain text**. Don't share it, and limit who can log in to the PC.
+
+---
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| Device shows offline / test fails | PC and device on same network? `ping` the IP. Correct port? Firewall allowing outbound to that port? For Hikvision, check username/password and that ISAPI is enabled. |
+| ERPNext test fails | URL correct (with `https://`)? Key/secret correct? User has the permissions above? |
+| Punches not appearing in ERPNext | Look at **Live logs → error.log**. Most often the employee's *Attendance Device ID* doesn't match the device user ID. |
+| Old punches flooding in | Set **Import start date**. |
+| Sync stopped after reboot | The service doesn't auto-start; open the app and click **Start service**. See [Start automatically with Windows](#start-automatically-with-windows). |
+| Duplicate check-ins after deleting logs | Deleting `logs\status.json` makes the app re-send punches; duplicates are ignored by default. |
+| Antivirus deletes the EXE | Add an exclusion. This is common with PyInstaller apps. |
+
+---
+
+## Building the EXE
+
+### Automatically (GitHub Actions)
+
+`.github/workflows/build-exe.yml` builds `AttendanceSync.exe` on a Windows runner:
+
+- on every push to `new-ui`
+- manually from **Actions → Build Windows EXE → Run workflow**
+- on a tag like `v1.0.0`, which also creates a **Release** with the EXE attached:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+### Manually (on Windows)
+
+Requires Python 3.10 or 3.11 (64-bit).
+
+```bat
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+build_exe.bat
+```
+
+The output is `dist\AttendanceSync.exe`.
+
+---
+
+## Running from source (developers)
+
+```bash
+python -m venv venv
+# Windows: venv\Scripts\activate    Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt
+python gui.py
+```
+
+When run from source, `local_config.py` and `logs/` live in the project folder (copied from `local_config.py.template` on first run).
+
+Headless / CLI use: fill in `local_config.py` by hand and run `python erpnext_sync.py`. A classic Windows service wrapper is available via `pip install pywin32` and `python erpnext_sync_win.py install` (service name `ERPNextBiometricPushService`).
+
+### Project layout
+
+| File | Purpose |
+|---|---|
+| `gui.py` | Desktop app (PyQt5) |
+| `erpnext_sync.py` | Sync engine: reads devices, posts to ERPNext |
+| `hikvision.py` | Hikvision ISAPI client |
+| `sync_worker.py` | Runs sync in a background process |
+| `config_manager.py` | Finds/creates `local_config.py` |
+| `local_config.py.template` | Config template |
+| `build_exe.bat` | Local EXE build script |
+
+---
+
+## License
+
+GNU General Public License v3.0. See [LICENSE](LICENSE).
