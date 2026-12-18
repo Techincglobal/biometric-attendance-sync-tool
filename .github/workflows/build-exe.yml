@@ -1,0 +1,46 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:        # run it by hand from the Actions tab
+  push:
+    branches: [new-ui]
+    tags: ['v*']            # pushing a tag like v1.0.0 also publishes a Release
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build AttendanceSync.exe
+        run: >
+          pyinstaller --noconfirm --clean --windowed --onefile
+          --name AttendanceSync
+          --icon assets\attendance_sync.ico
+          --add-data "assets;assets"
+          --add-data "local_config.py.template;."
+          gui.py
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: AttendanceSync-windows
+          path: dist/AttendanceSync.exe
+
+      - name: Publish Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AttendanceSync.exe
