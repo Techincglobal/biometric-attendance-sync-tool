@@ -146,13 +146,17 @@ Use this when the device isn't on the office network. The PC keeps using **Wi-Fi
 5. Check the connection: `ping <device IP>`, or for Hikvision, open `http://<device IP>` in a browser. If the device's admin page opens, the PC can reach it.
 
 Notes:
-- Don't use `192.0.0.x` addresses; that range is reserved.
+- **Hikvision devices ship with the IP `192.0.0.64`.** For a direct cable to a new Hikvision device, set the PC's Ethernet to `192.0.0.1`, subnet `255.255.255.0`, and use `192.0.0.64` in the app (or change the device's IP first).
 - If your Wi-Fi already uses the same range (for example Wi-Fi is `192.168.1.x`), set the device and the cable to a different range such as `192.168.10.201` / `192.168.10.100`.
 - In **Ethernet Status**, *Received* packets staying at `0` means the PC and the device are still in different ranges.
 
+### Clocks and time zone (PC and device)
+
+- **The PC's time zone must be right.** In Windows, go to **Settings → Time & Language → Date & time**, pick your time zone (for example **(UTC+05:30) Sri Jayawardenepura**) and turn on **Set time automatically**. For Hikvision, the app asks the device for punches up to the PC's current time and converts times to the PC's time zone, so a wrong PC time zone means punches are missed or posted with the wrong time.
+- Set the **device's date, time and time zone** to match (Hikvision web panel: **Configuration → System → Time Settings**).
+
 ### On the device itself
 
-- Set the **date, time and time zone** correctly (for example Sri Lanka, UTC+05:30). Punches are sent to ERPNext with the device's clock time.
 - Note each person's **Employee No.**; it must match the *Attendance Device ID* in ERPNext.
 
 ---
@@ -183,19 +187,31 @@ Click **Add device** and fill in:
 
 | Field | Notes |
 |---|---|
-| Device ID | Unique name, letters and numbers only, no spaces, e.g. `mainGate` |
+| Device ID | Unique name, letters and numbers only, **no spaces**, e.g. `FrontDoor` |
 | LAN IP / hostname | e.g. `192.168.1.201` |
 | Device type | `zkteco` or `hikvision` |
 | Port | ZKTeco `4370`, Hikvision `80` (or `443` for HTTPS) |
 | Username / Password | Hikvision only: the device's admin login |
 | Hikvision major / minor | Event type filter; leave at `5` / `0` unless told otherwise |
 | ERPNext shift | Exact Shift Type name (optional) |
-| Punch direction | `None` (default), `AUTO`, `IN`, or `OUT` |
+| Punch direction | `None` (recommended; ERPNext shifts decide IN/OUT), `IN` or `OUT` for an entry-only or exit-only door. `AUTO` only works with ZKTeco in/out codes; on Hikvision it behaves like `None`. |
 | Clear device records after successful push | ⚠️ Leave **off** unless you are sure. It deletes punches from the device. |
 
-Select a device and click **Test selected** to check the connection, then **Save configuration**.
+Example of a Hikvision device on a direct cable (factory IP `192.0.0.64`). Use an ID without spaces, such as `FrontDoor`, and *Punch direction* `None`:
 
-![Devices page](docs/screenshots/1797576451069_image.png)
+<img src="docs/screenshots/1797580001527_image.png" alt="Add device dialog" width="420">
+
+Click **Save**. The device appears in the list, and its **Status** turns **Online** when the PC can reach it:
+
+![Device list with device online](docs/screenshots/1797580009837_image.png)
+
+Select the device's row and click **Test selected**. A Hikvision device should answer *Hikvision device responded successfully*:
+
+![Device test passed](docs/screenshots/1797580146215_image.png)
+
+Then click **Save configuration**. You'll see *Configuration saved*:
+
+![Configuration saved](docs/screenshots/1797580152109_image.png)
 
 ### Dashboard
 
@@ -204,7 +220,14 @@ Select a device and click **Test selected** to check the connection, then **Save
 - **Start service / Stop service**: turns on timed syncing every *Pull frequency* minutes.
 - **Open live logs**: jumps to the Live logs page.
 
-![Dashboard](docs/screenshots/1797576445093_image.png)
+After a **Sync now**, the dashboard shows the device count, the **Last successful sync** time, the number of errors, and each device's last sync and status:
+
+![Dashboard after a manual sync](docs/screenshots/1797580159133_image.png)
+
+Reading the cards:
+
+- **Service: Stopped** means automatic syncing is off. You can still sync by hand with **Sync now**. Click **Start service** to turn on automatic syncing every *Pull frequency* minutes; the card then shows **Running** and the bottom-left shows a green **● Service running**.
+- The small grey captions under each card ("configured", "not recorded", "in error log", "manual available") are fixed labels. Go by the large value above them.
 
 ### Live logs
 
@@ -220,13 +243,14 @@ See [Settings reference](#settings-reference). Click **Save settings** after cha
 
 ## First sync checklist
 
-1. **Connection** page: test passes, connection saved.
-2. **Devices** page: device added, **Test selected** passes, **Save configuration** clicked.
-3. **Settings** page: **Import start date** set (for example `20261201`), **Save settings** clicked.
-4. At least one employee in ERPNext has an **Attendance Device ID** matching their number on the device.
-5. That person punches on the device. Click **Sync now** on the Dashboard.
-6. Check **Employee Checkin** in ERPNext for the new record, and **Live logs → error.log** in the app if it's missing.
-7. Once it works, click **Start service** and set up [auto start](#start-automatically-with-windows).
+1. The PC's and the device's **time zone and clock** are correct ([details](#clocks-and-time-zone-pc-and-device)).
+2. **Connection** page: test passes, connection saved.
+3. **Devices** page: device added, **Test selected** passes, **Save configuration** clicked.
+4. **Settings** page: **Import start date** set (for example `20261201`), **Save settings** clicked.
+5. At least one employee in ERPNext has an **Attendance Device ID** matching their number on the device.
+6. That person punches on the device. Click **Sync now** on the Dashboard.
+7. Check **Employee Checkin** in ERPNext for the new record, and **Live logs → error.log** in the app if it's missing.
+8. Once it works, click **Start service** and set up [auto start](#start-automatically-with-windows).
 
 ---
 
@@ -275,6 +299,7 @@ When running the EXE, everything is under:
 | Duplicate check-ins after deleting logs | Deleting `logs\status.json` makes the app re-send punches; duplicates are ignored by default. |
 | Ethernet shows *Unidentified network*, 0 packets received | Direct cable with the PC and device in different IP ranges. Set a static IP on the PC's Ethernet in the device's range ([Option B](#option-b-cable-straight-from-the-device-to-the-pc)). |
 | ERPNext stops working after setting a static IP | A default gateway or DNS was entered on the Ethernet adapter. Leave them blank so internet stays on Wi-Fi. |
+| Sync runs with 0 errors but today's punches never arrive, or check-in times are hours off | The PC's time zone or clock is wrong. Fix it in Windows **Date & time** settings ([details](#clocks-and-time-zone-pc-and-device)), then **Sync now** again. |
 | Antivirus deletes the EXE | Add an exclusion. This is common with PyInstaller apps. |
 
 ---
