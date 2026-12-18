@@ -173,6 +173,10 @@ Click **Test ERPNext** (this doesn't create any records). A working setup shows 
 
 ![Connection page](docs/screenshots/1797576438064_image.png)
 
+A successful test looks like this:
+
+![ERPNext connection test passed](docs/screenshots/1797578235012_image.png)
+
 ### Devices
 
 Click **Add device** and fill in:
