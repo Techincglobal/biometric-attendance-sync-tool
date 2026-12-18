@@ -1,5 +1,6 @@
 """Modern desktop dashboard for the attendance sync service."""
 
+import datetime
 import json
 import os
 import socket
@@ -18,6 +19,7 @@ from PyQt5.QtWidgets import (QAction, QApplication, QCheckBox, QComboBox, QDialo
 from hikvision import HikvisionAttendanceClient, HikvisionConnectionError
 from config_manager import config_path, load_config
 from sync_worker import WORKER_FLAG, run_worker, start_worker
+from version import APP_VERSION
 
 config = load_config()
 
@@ -57,6 +59,65 @@ def set_windows_application_id():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("techinc.attendance-sync")
     except (AttributeError, OSError):
         pass
+
+
+MINIMIZED_FLAG = "--minimized"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE = "AttendanceSync"
+
+
+def startup_command():
+    """Command Windows runs at sign-in: the EXE, or pythonw + gui.py from source."""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" {MINIMIZED_FLAG}'
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    return f'"{pythonw}" "{os.path.abspath(__file__)}" {MINIMIZED_FLAG}'
+
+
+def windows_startup_enabled():
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.QueryValueEx(key, RUN_VALUE)
+        return True
+    except OSError:
+        return False
+
+
+def set_windows_startup(enabled):
+    """Add or remove the per-user 'run at sign-in' entry. Returns False if not possible."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, startup_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, RUN_VALUE)
+                except FileNotFoundError:
+                    pass
+        return True
+    except OSError:
+        return False
+
+
+def parse_timestamp(value):
+    try:
+        return datetime.datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def time_ago(moment):
+    seconds = int((datetime.datetime.now() - moment).total_seconds())
+    if seconds < 60: return "just now"
+    if seconds < 3600: return f"{seconds // 60} min ago"
+    if seconds < 86400: return f"{seconds // 3600} h ago"
+    return f"{seconds // 86400} days ago"
 
 
 class DeviceDialog(QDialog):
@@ -108,6 +169,9 @@ class AttendanceWindow(QMainWindow):
         self.create_tray()
         self.show_page(2 if self.first_launch() else 0)
         self.health_timer = QtCore.QTimer(self); self.health_timer.timeout.connect(self.probe_devices); self.health_timer.start(60000); self.probe_devices()
+        self.dashboard_timer = QtCore.QTimer(self); self.dashboard_timer.timeout.connect(self.refresh_dashboard); self.dashboard_timer.start(30000)
+        if getattr(config, "AUTO_START_SERVICE", False) and not self.first_launch() and self.devices:
+            QtCore.QTimer.singleShot(1500, self.start_service)
 
     def build(self):
         root = QWidget(); self.setCentralWidget(root); main = QHBoxLayout(root); main.setContentsMargins(0, 0, 0, 0); main.setSpacing(0)
@@ -117,7 +181,8 @@ class AttendanceWindow(QMainWindow):
     def sidebar(self):
         panel = QFrame(); panel.setObjectName("sidebar"); panel.setFixedWidth(205); layout = QVBoxLayout(panel); layout.setContentsMargins(14, 22, 14, 16); layout.setSpacing(4)
         brand = QLabel("ATTENDANCE\nSYNC"); brand.setStyleSheet("font-size:18px;font-weight:700;color:white;letter-spacing:1px;"); layout.addWidget(brand)
-        subtitle = QLabel("ERPNext local bridge"); subtitle.setObjectName("muted"); layout.addWidget(subtitle); layout.addSpacing(30); self.nav = []
+        subtitle = QLabel("ERPNext local bridge"); subtitle.setObjectName("muted"); layout.addWidget(subtitle)
+        version = QLabel("v" + APP_VERSION); version.setObjectName("muted"); version.setStyleSheet("font-size:11px;"); layout.addWidget(version); layout.addSpacing(24); self.nav = []
         for label, page in (("Dashboard", 0), ("Devices", 1), ("Connection", 2), ("Live logs", 3), ("Settings", 4)):
             button = QPushButton(label); button.setObjectName("nav"); button.setCheckable(True); button.clicked.connect(lambda _, index=page: self.show_page(index)); layout.addWidget(button); self.nav.append(button)
         layout.addStretch(); self.service_label = QLabel("● Service stopped"); self.service_label.setObjectName("muted"); layout.addWidget(self.service_label); return panel
@@ -129,9 +194,9 @@ class AttendanceWindow(QMainWindow):
 
     def dashboard(self):
         page, layout = self.shell("Operations · Local bridge", "Every punch, accounted for.", "Pull LAN terminals locally, then post Employee Checkins securely to ERPNext.")
-        grid = QGridLayout(); self.stats = []
+        grid = QGridLayout(); self.stats = []; self.captions = []
         for index, (label, value, note) in enumerate((("Devices", "0", "configured"), ("Last successful sync", "—", "not recorded"), ("Errors", "0", "in error log"), ("Service", "Stopped", "manual available"))):
-            card = QFrame(); card.setObjectName("card"); box = QVBoxLayout(card); small = QLabel(label.upper()); small.setObjectName("eyebrow"); number = QLabel(value); number.setStyleSheet("font-size:23px;font-weight:600;"); muted = QLabel(note); muted.setObjectName("muted"); box.addWidget(small); box.addWidget(number); box.addWidget(muted); grid.addWidget(card, 0, index); self.stats.append(number)
+            card = QFrame(); card.setObjectName("card"); box = QVBoxLayout(card); small = QLabel(label.upper()); small.setObjectName("eyebrow"); number = QLabel(value); number.setStyleSheet("font-size:23px;font-weight:600;"); muted = QLabel(note); muted.setObjectName("muted"); box.addWidget(small); box.addWidget(number); box.addWidget(muted); grid.addWidget(card, 0, index); self.stats.append(number); self.captions.append(muted)
         layout.addLayout(grid); actions = QHBoxLayout(); self.sync_button = QPushButton("Sync now"); self.sync_button.clicked.connect(self.manual_sync); backfill = QPushButton("Backfill device data"); backfill.clicked.connect(lambda: self.manual_sync(backfill=True)); self.service_button = QPushButton("Start service"); self.service_button.clicked.connect(self.toggle_service); open_logs = QPushButton("Open live logs"); open_logs.clicked.connect(lambda: self.show_page(3)); actions.addWidget(self.sync_button); actions.addWidget(backfill); actions.addWidget(self.service_button); actions.addWidget(open_logs); actions.addStretch(); layout.addLayout(actions)
         self.dashboard_table = self.table(["Device", "Type", "LAN address", "Last sync", "Status"]); layout.addWidget(self.dashboard_table, 1); return page
 
@@ -152,11 +217,14 @@ class AttendanceWindow(QMainWindow):
         page, layout = self.shell("Diagnostics", "Live logs.", "Read service output locally for device, ERPNext, and manual-sync debugging."); actions = QHBoxLayout(); self.log_choice = QComboBox(); self.log_choice.currentIndexChanged.connect(self.refresh_logs); refresh = QPushButton("Refresh"); refresh.clicked.connect(self.refresh_logs); actions.addWidget(self.log_choice); actions.addWidget(refresh); actions.addStretch(); layout.addLayout(actions); self.log_view = QPlainTextEdit(); self.log_view.setReadOnly(True); self.log_view.setLineWrapMode(QPlainTextEdit.NoWrap); layout.addWidget(self.log_view, 1); return page
 
     def settings_page(self):
-        page, layout = self.shell("Preferences", "Control the local service.", "Manual sync is always available. Start the service only when timed polling is required.")
-        card = QFrame(); card.setObjectName("card"); form = QFormLayout(card); form.setContentsMargins(24, 24, 24, 24); self.frequency = QSpinBox(); self.frequency.setRange(1, 1440); self.frequency.setValue(int(config.PULL_FREQUENCY)); self.start_date = line(config.IMPORT_START_DATE or ""); self.hikvision_lookback = QSpinBox(); self.hikvision_lookback.setRange(5, 1440); self.hikvision_lookback.setValue(int(getattr(config, "HIKVISION_LOOKBACK_MINUTES", 240))); self.log_size = QSpinBox(); self.log_size.setRange(1, 100); self.log_size.setValue(int(getattr(config, "LOG_MAX_MB", 2))); self.log_days = QSpinBox(); self.log_days.setRange(1, 365); self.log_days.setValue(int(getattr(config, "LOG_RETENTION_DAYS", 30))); form.addRow("Pull frequency (minutes)", self.frequency); form.addRow("Import start date (YYYYMMDD)", self.start_date); form.addRow("Hikvision late-event overlap (minutes)", self.hikvision_lookback); form.addRow("Archive logs after (MB)", self.log_size); form.addRow("Delete archived logs after (days)", self.log_days); layout.addWidget(card); save = QPushButton("Save settings"); save.clicked.connect(self.save); layout.addWidget(save); layout.addStretch(); return page
+        page, layout = self.shell("Preferences", "Control the local service.", "The service syncs every Pull frequency minutes while the app runs (also from the tray). Sync now is always available.")
+        card = QFrame(); card.setObjectName("card"); form = QFormLayout(card); form.setContentsMargins(24, 24, 24, 24); self.frequency = QSpinBox(); self.frequency.setRange(1, 1440); self.frequency.setValue(int(config.PULL_FREQUENCY)); self.start_date = line(config.IMPORT_START_DATE or ""); self.hikvision_lookback = QSpinBox(); self.hikvision_lookback.setRange(5, 1440); self.hikvision_lookback.setValue(int(getattr(config, "HIKVISION_LOOKBACK_MINUTES", 240))); self.log_size = QSpinBox(); self.log_size.setRange(1, 100); self.log_size.setValue(int(getattr(config, "LOG_MAX_MB", 2))); self.log_days = QSpinBox(); self.log_days.setRange(1, 365); self.log_days.setValue(int(getattr(config, "LOG_RETENTION_DAYS", 30))); form.addRow("Pull frequency (minutes)", self.frequency); form.addRow("Import start date (YYYYMMDD)", self.start_date); form.addRow("Hikvision late-event overlap (minutes)", self.hikvision_lookback); form.addRow("Archive logs after (MB)", self.log_size); form.addRow("Delete archived logs after (days)", self.log_days)
+        self.auto_start = QCheckBox("Start the sync service when the app opens"); self.auto_start.setChecked(bool(getattr(config, "AUTO_START_SERVICE", False))); form.addRow("Automation", self.auto_start)
+        self.windows_startup = QCheckBox("Start Attendance Sync when Windows starts (opens in the tray)"); self.windows_startup.setChecked(windows_startup_enabled()); self.windows_startup.setEnabled(sys.platform == "win32"); form.addRow("", self.windows_startup)
+        layout.addWidget(card); save = QPushButton("Save settings"); save.clicked.connect(self.save); layout.addWidget(save); layout.addStretch(); return page
 
     def table(self, headers):
-        table = QTableWidget(0, len(headers)); table.setHorizontalHeaderLabels(headers); table.setEditTriggers(QTableWidget.NoEditTriggers); table.horizontalHeader().setStretchLastSection(True); return table
+        table = QTableWidget(0, len(headers)); table.setHorizontalHeaderLabels(headers); table.setEditTriggers(QTableWidget.NoEditTriggers); table.horizontalHeader().setStretchLastSection(True); table.verticalHeader().setVisible(False); return table
 
     def show_page(self, index):
         self.stack.setCurrentIndex(index)
@@ -173,12 +241,27 @@ class AttendanceWindow(QMainWindow):
             self.set_table_row(self.devices_table, row, values)
 
     def refresh_dashboard(self):
-        state = self.status(); running = self.service and self.service.poll() is None; self.stats[0].setText(str(len(self.devices))); last = state.get("mission_accomplished_timestamp", "—"); self.stats[1].setText(str(last)[:19]); self.stats[2].setText(str(self.error_count())); self.stats[3].setText("Running" if running else "Stopped")
+        state = self.status(); running = bool(self.service and self.service.poll() is None)
+        if self.service and not running: self.service = None; self.service_button.setText("Start service")
+        online = sum(1 for connected, _ in self.device_health.values() if connected); offline = sum(1 for connected, _ in self.device_health.values() if connected is False)
+        self.stats[0].setText(str(len(self.devices)))
+        self.captions[0].setText("checking…" if len(self.devices) and online + offline == 0 else f"{online} online" + (f" · {offline} offline" if offline else ""))
+        last = parse_timestamp(state.get("mission_accomplished_timestamp"))
+        self.stats[1].setText(last.strftime("%Y-%m-%d %H:%M") if last else "—"); self.captions[1].setText(time_ago(last) if last else "no sync yet")
+        errors = self.error_count(); self.stats[2].setText(str(errors)); self.captions[2].setText("see Live logs → Error log" if errors else "none logged")
+        self.stats[3].setText("Running" if running else "Stopped")
+        if running:
+            lift_off = parse_timestamp(state.get("lift_off_timestamp")); frequency = int(getattr(config, "PULL_FREQUENCY", 60))
+            next_run = lift_off + datetime.timedelta(minutes=frequency) if lift_off else None
+            self.captions[3].setText(f"every {frequency} min" + (f" · next ~{next_run.strftime('%H:%M')}" if next_run and next_run > datetime.datetime.now() else ""))
+        else:
+            self.captions[3].setText("click Start service for automatic sync")
         self.service_label.setText("● Service running" if running else "● Service stopped"); self.service_label.setStyleSheet("color: #40d98b;" if running else "color: #ff667a;")
         self.dashboard_table.setRowCount(len(self.devices))
         for row, device in enumerate(self.devices):
-            values = [device.get("device_id"), device.get("device_type", "zkteco"), device.get("ip"), str(state.get(f'{device.get("device_id")}_push_timestamp', "—"))[:19], self.health_label(device.get("device_id"))]
+            values = [device.get("device_id"), device.get("device_type", "zkteco"), device.get("ip"), str(state.get(f'{device.get("device_id")}_push_timestamp', "—"))[:16], self.health_label(device.get("device_id"))]
             self.set_table_row(self.dashboard_table, row, values)
+        self.dashboard_table.resizeColumnsToContents()
 
     def set_table_row(self, table, row, values):
         for column, value in enumerate(values):
@@ -260,9 +343,16 @@ class AttendanceWindow(QMainWindow):
         result = self.manual.returncode; self.output.close(); self.manual = None; self.sync_button.setEnabled(True); self.refresh_all(); message(self, "Manual sync", "Manual sync finished. Review Live logs for results." if result == 0 else "Manual sync failed. Review Live logs.", result != 0)
 
     def toggle_service(self):
-        if self.service: self.service.kill(); self.service = None; self.service_button.setText("Start service"); self.service_label.setText("● Service stopped")
-        else: self.service = start_worker("service", subprocess.DEVNULL); self.service_button.setText("Stop service"); self.service_label.setText("● Service running")
-        self.refresh_dashboard()
+        if self.service: self.stop_service()
+        else: self.start_service()
+
+    def start_service(self):
+        if self.service or self.manual: return
+        self.service = start_worker("service", subprocess.DEVNULL); self.service_button.setText("Stop service"); self.refresh_dashboard()
+
+    def stop_service(self):
+        if self.service: self.service.kill(); self.service = None
+        self.service_button.setText("Start service"); self.refresh_dashboard()
 
     def first_launch(self):
         return not all((config.ERPNEXT_URL, config.ERPNEXT_API_KEY, config.ERPNEXT_API_SECRET))
@@ -320,10 +410,15 @@ class AttendanceWindow(QMainWindow):
             if device.get("shift"): groups.setdefault(device["shift"], []).append(device["device_id"])
         mappings = [{"shift_type_name": name, "related_device_id": ids} for name, ids in groups.items()]
         saved_devices = [{key: value for key, value in device.items() if key != "shift"} for device in self.devices]
-        content = "\n".join(["ERPNEXT_API_KEY = " + repr(self.erp_key.text().strip()), "ERPNEXT_API_SECRET = " + repr(self.erp_secret.text().strip()), "ERPNEXT_URL = " + repr(self.erp_url.text().strip().rstrip("/")), "ERPNEXT_VERSION = " + repr(getattr(config, "ERPNEXT_VERSION", 15)), "PULL_FREQUENCY = " + repr(self.frequency.value()), "HIKVISION_LOOKBACK_MINUTES = " + repr(self.hikvision_lookback.value()), "LOGS_DIRECTORY = " + repr(getattr(config, "LOGS_DIRECTORY", "logs")), "LOG_MAX_MB = " + repr(self.log_size.value()), "LOG_RETENTION_DAYS = " + repr(self.log_days.value()), "IMPORT_START_DATE = " + repr(self.start_date.text().strip() or None), "devices = " + repr(saved_devices), "shift_type_device_mapping = " + repr(mappings), "allowed_exceptions = [1, 2, 3]", ""])
+        content = "\n".join(["ERPNEXT_API_KEY = " + repr(self.erp_key.text().strip()), "ERPNEXT_API_SECRET = " + repr(self.erp_secret.text().strip()), "ERPNEXT_URL = " + repr(self.erp_url.text().strip().rstrip("/")), "ERPNEXT_VERSION = " + repr(getattr(config, "ERPNEXT_VERSION", 15)), "PULL_FREQUENCY = " + repr(self.frequency.value()), "HIKVISION_LOOKBACK_MINUTES = " + repr(self.hikvision_lookback.value()), "LOGS_DIRECTORY = " + repr(getattr(config, "LOGS_DIRECTORY", "logs")), "LOG_MAX_MB = " + repr(self.log_size.value()), "LOG_RETENTION_DAYS = " + repr(self.log_days.value()), "IMPORT_START_DATE = " + repr(self.start_date.text().strip() or None), "AUTO_START_SERVICE = " + repr(self.auto_start.isChecked()), "devices = " + repr(saved_devices), "shift_type_device_mapping = " + repr(mappings), "allowed_exceptions = [1, 2, 3]", ""])
         with open(config_path(), "w", encoding="utf-8") as handle: handle.write(content)
         config = load_config()
-        message(self, "Configuration saved", "Saved locally. Test ERPNext or use Sync now to verify it.")
+        notes = []
+        if sys.platform == "win32" and self.windows_startup.isChecked() != windows_startup_enabled():
+            if not set_windows_startup(self.windows_startup.isChecked()): notes.append("Could not change the Windows startup setting.")
+        if self.service:
+            self.stop_service(); self.start_service(); notes.append("The running service was restarted with the new settings.")
+        message(self, "Configuration saved", " ".join(["Saved locally. Test ERPNext or use Sync now to verify it."] + notes))
 
     def closeEvent(self, event):
         if not self.allow_exit and self.tray:
@@ -343,10 +438,15 @@ def setup_window():
     splash_image = QPixmap(resource_path("assets", "attendance_sync.png")).scaled(360, 360, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
     splash = QSplashScreen(splash_image); splash.showMessage("Starting Attendance Sync…", QtCore.Qt.AlignBottom | QtCore.Qt.AlignHCenter, QtCore.Qt.white); splash.show(); app.processEvents()
 
+    start_hidden = MINIMIZED_FLAG in sys.argv
+
     def open_main_window():
         app.main_window = AttendanceWindow()
-        app.main_window.show()
-        splash.finish(app.main_window)
+        if start_hidden and app.main_window.tray:
+            splash.close()
+        else:
+            app.main_window.show()
+            splash.finish(app.main_window)
 
     QtCore.QTimer.singleShot(1400, open_main_window)
     sys.exit(app.exec_())
