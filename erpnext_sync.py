@@ -234,6 +234,10 @@ def get_hikvision_attendance_from_device(device):
         end_time.strftime('%Y-%m-%d %H:%M:%S'),
         _describe_hikvision_events(events),
     )
+    info_logger.info(
+        'Hikvision search status for device %s: %s (total matches: %s)',
+        device['device_id'], client.last_response_status, client.last_total_matches,
+    )
     if client.skipped_event_count:
         info_logger.warning(
             'Skipped %s Hikvision events without valid employee attendance data for device %s.',
