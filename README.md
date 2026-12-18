@@ -109,7 +109,31 @@ Use this when the device isn't on the office network. The PC keeps using **Wi-Fi
 
 1. Plug a network cable from the device into the PC's Ethernet port. Windows will show it as *Unidentified network, No network access*. That is normal for a direct cable.
 2. Find the device's Ethernet IP on the device (for example `192.168.1.201`).
-3. On the PC, open **Control Panel → Network and Internet → Network and Sharing Center**, click **Ethernet → Properties**, double-click **Internet Protocol Version 4 (TCP/IPv4)**, choose **Use the following IP address** and enter:
+3. On the PC, set a static IP on the Ethernet adapter:
+
+   a. Open **Control Panel** and click **Network and Internet**.
+
+   <img src="docs/screenshots/network/1797578242388_image.png" alt="Control Panel" width="600">
+
+   b. Click **Network and Sharing Center**.
+
+   <img src="docs/screenshots/network/1797578247335_image.png" alt="Network and Internet" width="600">
+
+   c. You'll see two networks: the Wi-Fi (with internet) and an *Unidentified network* on **Ethernet** (the device cable). Click **Ethernet**.
+
+   <img src="docs/screenshots/network/1797578252974_image.png" alt="Network and Sharing Center with Wi-Fi and Ethernet" width="600">
+
+   d. In **Ethernet Status**, click **Properties**. (*Received* at `0` here means the PC can't talk to the device yet.)
+
+   <img src="docs/screenshots/network/1797578260261_image.png" alt="Ethernet Status" width="320">
+
+   e. Double-click **Internet Protocol Version 4 (TCP/IPv4)**.
+
+   <img src="docs/screenshots/network/1797578265599_image.png" alt="Ethernet Properties" width="340">
+
+   f. Choose **Use the following IP address** and fill it in as in the table below.
+
+   <img src="docs/screenshots/network/1797578270841_image.png" alt="IPv4 Properties" width="380">
 
 | Field | Value (if the device is `192.168.1.201`) |
 |---|---|
