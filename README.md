@@ -75,7 +75,7 @@ To use auto-attendance, set up your **Shift Types** in ERPNext and note their ex
 3. Double-click `AttendanceSync.exe`.
    - If Windows SmartScreen shows "Windows protected your PC", click **More info → Run anyway**.
    - If antivirus quarantines it, add an exclusion for the EXE.
-4. On first launch the app opens the **Connection** page. Continue with [Using the app](#using-the-app).
+4. On first launch the app opens the **Connection** page with an empty ERPNext URL. Continue with [Using the app](#using-the-app).
 
 ### Start automatically with Windows
 
@@ -89,7 +89,7 @@ The sync only runs while the app is open (it keeps running in the system tray wh
 
 ## Using the app
 
-The sidebar has five pages.
+The sidebar has five pages: Dashboard, Devices, Connection, Live logs and Settings.
 
 ### Connection
 
@@ -100,6 +100,8 @@ The sidebar has five pages.
 | API secret | from the ERPNext user |
 
 Click **Test ERPNext** (this doesn't create any records), then **Save connection**.
+
+![Connection page](docs/screenshots/1797576438064_image.png)
 
 ### Devices
 
@@ -119,11 +121,16 @@ Click **Add device** and fill in:
 
 Select a device and click **Test selected** to check the connection, then **Save configuration**.
 
+![Devices page](docs/screenshots/1797576451069_image.png)
+
 ### Dashboard
 
 - **Sync now**: one-off sync of new punches.
 - **Backfill device data**: re-reads older data from the devices (for example, after first install). Use it together with *Import start date* in Settings.
 - **Start service / Stop service**: turns on timed syncing every *Pull frequency* minutes.
+- **Open live logs**: jumps to the Live logs page.
+
+![Dashboard](docs/screenshots/1797576445093_image.png)
 
 ### Live logs
 
@@ -131,7 +138,9 @@ Shows `logs.log`, `error.log` and the sync console output. Check here first when
 
 ### Settings
 
-See [Settings reference](#settings-reference). Click save after changing anything.
+See [Settings reference](#settings-reference). Click **Save settings** after changing anything.
+
+![Settings page](docs/screenshots/1797576457496_image.png)
 
 ---
 
@@ -139,11 +148,11 @@ See [Settings reference](#settings-reference). Click save after changing anythin
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Pull frequency | 60 min | How often the service syncs |
-| Import start date | empty | Only push punches after this date. Format `YYYYMMDD`, e.g. `20260101`. Useful when the device holds years of old punches. |
-| Hikvision lookback | 240 min | Re-reads this window on each Hikvision sync to catch late events |
-| Log max size | 2 MB | Log is archived when it reaches this size |
-| Log retention | 30 days | Archived logs older than this are deleted |
+| Pull frequency (minutes) | 60 | How often the service syncs |
+| Import start date (YYYYMMDD) | empty | Only push punches after this date. Format `YYYYMMDD`, e.g. `20260101`. Useful when the device holds years of old punches. |
+| Hikvision late-event overlap (minutes) | 240 | Re-reads this window on each Hikvision sync to catch late events |
+| Archive logs after (MB) | 2 | A log file is archived when it reaches this size |
+| Delete archived logs after (days) | 30 | Archived logs older than this are deleted |
 
 These errors from ERPNext are ignored by default, and the sync continues:
 1. No employee found for the device user ID
