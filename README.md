@@ -15,13 +15,15 @@ Supported devices:
 2. [Download](#download)
 3. [ERPNext setup (do this first)](#erpnext-setup-do-this-first)
 4. [Install on a client PC](#install-on-a-client-pc)
-5. [Using the app](#using-the-app)
-6. [Settings reference](#settings-reference)
-7. [Where files are stored](#where-files-are-stored)
-8. [Troubleshooting](#troubleshooting)
-9. [Building the EXE](#building-the-exe)
-10. [Running from source (developers)](#running-from-source-developers)
-11. [License](#license)
+5. [Connect the device to the PC](#connect-the-device-to-the-pc)
+6. [Using the app](#using-the-app)
+7. [First sync checklist](#first-sync-checklist)
+8. [Settings reference](#settings-reference)
+9. [Where files are stored](#where-files-are-stored)
+10. [Troubleshooting](#troubleshooting)
+11. [Building the EXE](#building-the-exe)
+12. [Running from source (developers)](#running-from-source-developers)
+13. [License](#license)
 
 ---
 
@@ -60,7 +62,7 @@ No Python install is needed on the client PC. The EXE is self-contained.
 
 ### 2. Link employees to device user IDs
 
-For every employee, open **Employee** → *Attendance & Leave Details* and set **Attendance Device ID (Biometric/RF tag ID)** to the **user ID / employee number enrolled on the device**. Punches whose ID doesn't match an active employee are skipped and logged.
+For every employee, open **Employee** → *Attendance & Leave Details* and set **Attendance Device ID (Biometric/RF tag ID)** to the **user ID / employee number enrolled on the device** (on Hikvision this is the *Employee No.* in the device's person list). Punches whose ID doesn't match an active employee are skipped and logged.
 
 ### 3. (Optional) Shift Types
 
@@ -87,6 +89,50 @@ The sync only runs while the app is open (it keeps running in the system tray wh
 
 ---
 
+## Connect the device to the PC
+
+The app talks to the device over the local network, so the PC and the device must be in the **same IP range** (for example both `192.168.1.x`). There are two ways to set this up.
+
+### Option A: same office network (Wi-Fi or router)
+
+If the device and the PC are on the same Wi-Fi or plugged into the same router, nothing else is needed. Check:
+
+1. On the device, find its IP: **Menu → Comm. → Ethernet / Wireless** (or the network page of its web panel).
+2. On the PC, open Command Prompt and run `ipconfig`. Compare the IPv4 address with the device's: the first three numbers should match.
+3. Run `ping <device IP>`. Replies mean the PC can reach the device.
+
+Tip: give the device a **fixed IP** (static, or a DHCP reservation on the router) so it doesn't change after a restart.
+
+### Option B: cable straight from the device to the PC
+
+Use this when the device isn't on the office network. The PC keeps using **Wi-Fi for internet / ERPNext** and the **cable only for the device**.
+
+1. Plug a network cable from the device into the PC's Ethernet port. Windows will show it as *Unidentified network, No network access*. That is normal for a direct cable.
+2. Find the device's Ethernet IP on the device (for example `192.168.1.201`).
+3. On the PC, open **Control Panel → Network and Internet → Network and Sharing Center**, click **Ethernet → Properties**, double-click **Internet Protocol Version 4 (TCP/IPv4)**, choose **Use the following IP address** and enter:
+
+| Field | Value (if the device is `192.168.1.201`) |
+|---|---|
+| IP address | `192.168.1.100` (same first three numbers, different last number) |
+| Subnet mask | `255.255.255.0` |
+| Default gateway | *leave blank* |
+| DNS servers | *leave blank* |
+
+4. Click **OK**. Leaving the gateway blank keeps internet traffic on Wi-Fi, so the app can still reach ERPNext.
+5. Check the connection: `ping <device IP>`, or for Hikvision, open `http://<device IP>` in a browser. If the device's admin page opens, the PC can reach it.
+
+Notes:
+- Don't use `192.0.0.x` addresses; that range is reserved.
+- If your Wi-Fi already uses the same range (for example Wi-Fi is `192.168.1.x`), set the device and the cable to a different range such as `192.168.10.201` / `192.168.10.100`.
+- In **Ethernet Status**, *Received* packets staying at `0` means the PC and the device are still in different ranges.
+
+### On the device itself
+
+- Set the **date, time and time zone** correctly (for example Sri Lanka, UTC+05:30). Punches are sent to ERPNext with the device's clock time.
+- Note each person's **Employee No.**; it must match the *Attendance Device ID* in ERPNext.
+
+---
+
 ## Using the app
 
 The sidebar has five pages: Dashboard, Devices, Connection, Live logs and Settings.
@@ -99,7 +145,7 @@ The sidebar has five pages: Dashboard, Devices, Connection, Live logs and Settin
 | API key | from the ERPNext user |
 | API secret | from the ERPNext user |
 
-Click **Test ERPNext** (this doesn't create any records), then **Save connection**.
+Click **Test ERPNext** (this doesn't create any records). A working setup shows *Connected successfully as: &lt;your API user&gt;*. Then click **Save connection**.
 
 ![Connection page](docs/screenshots/1797576438064_image.png)
 
@@ -144,6 +190,18 @@ See [Settings reference](#settings-reference). Click **Save settings** after cha
 
 ---
 
+## First sync checklist
+
+1. **Connection** page: test passes, connection saved.
+2. **Devices** page: device added, **Test selected** passes, **Save configuration** clicked.
+3. **Settings** page: **Import start date** set (for example `20261201`), **Save settings** clicked.
+4. At least one employee in ERPNext has an **Attendance Device ID** matching their number on the device.
+5. That person punches on the device. Click **Sync now** on the Dashboard.
+6. Check **Employee Checkin** in ERPNext for the new record, and **Live logs → error.log** in the app if it's missing.
+7. Once it works, click **Start service** and set up [auto start](#start-automatically-with-windows).
+
+---
+
 ## Settings reference
 
 | Setting | Default | Meaning |
@@ -181,12 +239,14 @@ When running the EXE, everything is under:
 
 | Problem | What to check |
 |---|---|
-| Device shows offline / test fails | PC and device on same network? `ping` the IP. Correct port? Firewall allowing outbound to that port? For Hikvision, check username/password and that ISAPI is enabled. |
+| Device shows offline / test fails | PC and device in the same IP range? `ping` the IP (see [Connect the device to the PC](#connect-the-device-to-the-pc)). Correct port? Firewall allowing outbound to that port? For Hikvision, check username/password and that ISAPI is enabled. |
 | ERPNext test fails | URL correct (with `https://`)? Key/secret correct? User has the permissions above? |
 | Punches not appearing in ERPNext | Look at **Live logs → error.log**. Most often the employee's *Attendance Device ID* doesn't match the device user ID. |
 | Old punches flooding in | Set **Import start date**. |
 | Sync stopped after reboot | The service doesn't auto-start; open the app and click **Start service**. See [Start automatically with Windows](#start-automatically-with-windows). |
 | Duplicate check-ins after deleting logs | Deleting `logs\status.json` makes the app re-send punches; duplicates are ignored by default. |
+| Ethernet shows *Unidentified network*, 0 packets received | Direct cable with the PC and device in different IP ranges. Set a static IP on the PC's Ethernet in the device's range ([Option B](#option-b-cable-straight-from-the-device-to-the-pc)). |
+| ERPNext stops working after setting a static IP | A default gateway or DNS was entered on the Ethernet adapter. Leave them blank so internet stays on Wi-Fi. |
 | Antivirus deletes the EXE | Add an exclusion. This is common with PyInstaller apps. |
 
 ---
