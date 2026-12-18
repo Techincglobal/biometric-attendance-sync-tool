@@ -1,6 +1,7 @@
 """Hikvision ISAPI attendance client for devices reachable on the local LAN."""
 
 import datetime as dt
+import uuid
 
 import requests
 from requests.auth import HTTPDigestAuth
@@ -23,6 +24,8 @@ class HikvisionAttendanceClient:
         self.minor = int(minor)
         self.session = session or requests.Session()
         self.skipped_event_count = 0
+        self.last_response_status = None
+        self.last_total_matches = None
 
     def test_connection(self):
         """Verify ISAPI access without changing any device data."""
@@ -38,11 +41,16 @@ class HikvisionAttendanceClient:
         records = []
         position = 0
         page_size = 100
+        # Hikvision caches a search by its searchID; reusing one ID can return the
+        # cached (possibly empty) result of an earlier search, so use a fresh ID per run.
+        search_id = uuid.uuid4().hex
 
         while True:
-            response = self._post_events(start_time, end_time, position, page_size)
+            response = self._post_events(start_time, end_time, position, page_size, search_id)
             self._raise_for_status(response, "fetch attendance events")
             result = response.json().get("AcsEvent", {})
+            self.last_response_status = result.get("responseStatusStrg")
+            self.last_total_matches = result.get("totalMatches")
             page = result.get("InfoList", [])
             records.extend(page)
             position += len(page)
@@ -74,9 +82,9 @@ class HikvisionAttendanceClient:
         except requests.RequestException as error:
             raise HikvisionConnectionError(f"Unable to contact Hikvision device: {error}") from error
 
-    def _post_events(self, start_time, end_time, position, page_size):
+    def _post_events(self, start_time, end_time, position, page_size, search_id):
         payload = {"AcsEventCond": {
-            "searchID": "erpnext-attendance-sync",
+            "searchID": search_id,
             "searchResultPosition": position,
             "maxResults": page_size,
             "major": self.major,
@@ -99,7 +107,10 @@ class HikvisionAttendanceClient:
     def _format_time(value):
         if isinstance(value, str):
             value = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value.strftime("%Y-%m-%dT%H:%M:%S")
+        if value.tzinfo is None:
+            # ISAPI expects ISO 8601 with a UTC offset; use this PC's local offset.
+            value = value.astimezone()
+        return value.isoformat(timespec="seconds")
 
     @staticmethod
     def _normalize_event(record, index):
