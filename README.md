@@ -5,7 +5,9 @@ A Windows desktop app that pulls punch logs from biometric attendance devices on
 Supported devices:
 
 - **ZKTeco** (via pyzk, default port 4370)
-- **Hikvision** (via ISAPI, default port 80)
+- **Hikvision** (via ISAPI, default port 80). Tested on site: punches arrive in ERPNext as Employee Checkins.
+
+**Latest version:** see [Releases](../../releases/latest). The version a PC is running is shown under the app name in the sidebar (from v1.1.0).
 
 ---
 
@@ -41,12 +43,22 @@ Do **not** expose the devices to the public internet. Only the PC needs internet
 
 ## Download
 
-Get the latest `AttendanceSync.exe` from either:
+Download `AttendanceSync.exe` from the [latest release](../../releases/latest). Release files can be downloaded by anyone, no GitHub account needed. The latest version is always at this link:
 
-- **Releases**: the [Releases page](../../releases) (recommended; permanent links), or
-- **Actions**: [Actions](../../actions) → *Build Windows EXE* → latest successful run → **Artifacts** → `AttendanceSync-windows` (a zip; artifacts expire after 90 days).
+```
+https://github.com/Techincglobal/biometric-attendance-sync-tool/releases/latest/download/AttendanceSync.exe
+```
 
 No Python install is needed on the client PC. The EXE is self-contained.
+
+Every push to `new-ui` also builds a test EXE under [Actions](../../actions) → *Build Windows EXE* → **Artifacts**. Those are for testing only: they need a GitHub sign-in to download and expire after 90 days. Install only release versions at client sites.
+
+### Updating to a new version
+
+1. Right-click the tray icon → **Exit** (closing the window only hides it in the tray).
+2. Replace `AttendanceSync.exe` with the new one, in the same folder and with the same name.
+3. Open the app. Settings, devices and logs are kept (they live in `%LOCALAPPDATA%\AttendanceSync\`, not next to the EXE).
+4. Check the version under the app name in the sidebar, and that the service is running.
 
 ---
 
@@ -81,11 +93,14 @@ To use auto-attendance, set up your **Shift Types** in ERPNext and note their ex
 
 ### Start automatically with Windows
 
-The sync only runs while the app is open (it keeps running in the system tray when you close the window). To start it after a reboot:
+The sync only runs while the app is open (it keeps running in the system tray when you close the window). From **v1.1.0**, turn on both options in **Settings → Automation** and click **Save settings**:
 
-1. Press `Win + R`, type `shell:startup`, and press Enter.
-2. Right-click `AttendanceSync.exe` → **Create shortcut**, and move the shortcut into that Startup folder.
-3. After a reboot, open the app from the tray and click **Start service**.
+- **Start Attendance Sync when Windows starts (opens in the tray)**
+- **Start the sync service when the app opens**
+
+After a reboot the app then opens in the tray and starts syncing with nobody touching it.
+
+On **v1.0.0**, which doesn't have these options, use the Startup folder instead: press `Win + R`, type `shell:startup`, put a shortcut to `AttendanceSync.exe` there, and click **Start service** after each reboot. If you later upgrade and turn on the new option, delete that shortcut, or two copies of the app will run.
 
 ---
 
@@ -227,15 +242,39 @@ After a **Sync now**, the dashboard shows the device count, the **Last successfu
 Reading the cards:
 
 - **Service: Stopped** means automatic syncing is off. You can still sync by hand with **Sync now**. Click **Start service** to turn on automatic syncing every *Pull frequency* minutes; the card then shows **Running** and the bottom-left shows a green **● Service running**.
-- The small grey captions under each card ("configured", "not recorded", "in error log", "manual available") are fixed labels. Go by the large value above them.
+- From **v1.1.0** the small captions under the cards are live: how many devices are online, how long ago the last sync ran, whether any errors are logged, and when the next automatic sync is due (for example *every 15 min · next ~14:30*). In v1.0.0 they were fixed labels.
 
 ### Live logs
 
-Shows `logs.log`, `error.log` and the sync console output. Check here first when something isn't syncing.
+Pick a log from the drop-down: **Service log** (`logs.log`), **Error log** (`error.log`), the manual sync and worker consoles, and an **ERPNext audit** log per device. Check here first when something isn't syncing.
+
+A healthy Hikvision sync in the **Service log** looks like this (example values, one block per sync):
+
+```
+INFO Cleared for lift off!
+INFO Processing Device: FrontDoor
+INFO Hikvision returned 2 attendance event(s) for device FrontDoor between 2026-12-18 12:05:56 and 2026-12-18 14:06:56: 1001 at 2026-12-18 13:41:07 (serial 812), 1002 at 2026-12-18 13:52:30 (serial 813)
+INFO Hikvision search status for device FrontDoor: OK (total matches: 2)
+INFO Successfully processed Device: FrontDoor
+INFO Mission Accomplished!
+```
+
+How to read it:
+
+| Line | Meaning |
+|---|---|
+| `Hikvision returned N attendance event(s) … between A and B` | The punches the device sent for that time window. `A` and `B` should be recent times in your local time zone. |
+| `Hikvision search status … OK` / `MORE` (total matches: N) | The device found N events (from v1.0.0). |
+| `… NO MATCH (total matches: 0)` | The device has no punches in that window. Check the device clock and its own Event Search. |
+| `No new attendance records found` | Nothing new to send. Normal when nobody has punched since the last sync. |
+| `Successfully processed Device` / `Mission Accomplished!` | The sync finished. Each punch sent is now an Employee Checkin in ERPNext. |
+| `Skipped N Hikvision events without valid employee attendance data` | Events with no Employee No. (for example door alarms or failed face matches). Usually harmless. |
+
+The **Error log** should be empty. A *No Employee found* line there means a person's Employee No. on the device isn't set as an **Attendance Device ID** in ERPNext. The **ERPNext audit** log shows the exact request and result for each check-in sent.
 
 ### Settings
 
-See [Settings reference](#settings-reference). Click **Save settings** after changing anything.
+See [Settings reference](#settings-reference). Click **Save settings** after changing anything. If the service is running, it restarts automatically so the new settings take effect (from v1.1.0).
 
 ![Settings page](docs/screenshots/1797576457496_image.png)
 
@@ -263,6 +302,10 @@ See [Settings reference](#settings-reference). Click **Save settings** after cha
 | Hikvision late-event overlap (minutes) | 240 | Re-reads this window on each Hikvision sync to catch late events |
 | Archive logs after (MB) | 2 | A log file is archived when it reaches this size |
 | Delete archived logs after (days) | 30 | Archived logs older than this are deleted |
+| Start the sync service when the app opens | off | From v1.1.0. Starts automatic syncing as soon as the app opens |
+| Start Attendance Sync when Windows starts | off | From v1.1.0. Opens the app in the tray when the user signs in to Windows |
+
+For daily use, set **Pull frequency** to 5–15 minutes. 1 minute is handy while testing but adds load on the device and ERPNext.
 
 These errors from ERPNext are ignored by default, and the sync continues:
 1. No employee found for the device user ID
@@ -295,7 +338,8 @@ When running the EXE, everything is under:
 | ERPNext test fails | URL correct (with `https://`)? Key/secret correct? User has the permissions above? |
 | Punches not appearing in ERPNext | Look at **Live logs → error.log**. Most often the employee's *Attendance Device ID* doesn't match the device user ID. |
 | Old punches flooding in | Set **Import start date**. |
-| Sync stopped after reboot | The service doesn't auto-start; open the app and click **Start service**. See [Start automatically with Windows](#start-automatically-with-windows). |
+| Sync stopped after reboot | Turn on both **Automation** options in Settings (v1.1.0+). On v1.0.0, open the app and click **Start service**. See [Start automatically with Windows](#start-automatically-with-windows). |
+| Settings changed but the service still uses the old ones | On v1.0.0, click **Stop service** then **Start service** after saving. v1.1.0 restarts it for you. |
 | Duplicate check-ins after deleting logs | Deleting `logs\status.json` makes the app re-send punches; duplicates are ignored by default. |
 | Ethernet shows *Unidentified network*, 0 packets received | Direct cable with the PC and device in different IP ranges. Set a static IP on the PC's Ethernet in the device's range ([Option B](#option-b-cable-straight-from-the-device-to-the-pc)). |
 | ERPNext stops working after setting a static IP | A default gateway or DNS was entered on the Ethernet adapter. Leave them blank so internet stays on Wi-Fi. |
@@ -312,7 +356,7 @@ When running the EXE, everything is under:
 
 - on every push to `new-ui`
 - manually from **Actions → Build Windows EXE → Run workflow**
-- on a tag like `v1.0.0`, which also creates a **Release** with the EXE attached:
+- on a tag like `v1.0.0`, which also creates a **Release** with the EXE attached. Before tagging, set `APP_VERSION` in `version.py` to the same number. The easiest way is **Releases → Draft a new release**, create the tag on `new-ui`, and publish; or from the command line:
 
 ```bash
 git tag v1.0.0
@@ -357,6 +401,7 @@ Headless / CLI use: fill in `local_config.py` by hand and run `python erpnext_sy
 | `sync_worker.py` | Runs sync in a background process |
 | `config_manager.py` | Finds/creates `local_config.py` |
 | `local_config.py.template` | Config template |
+| `version.py` | App version shown in the sidebar; match it to the release tag |
 | `build_exe.bat` | Local EXE build script |
 
 ---
